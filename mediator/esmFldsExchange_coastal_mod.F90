@@ -12,6 +12,7 @@ module esmFldsExchange_coastal_mod
   use med_internalstate_mod , only : compocn
   use med_internalstate_mod , only : compwav
   use med_internalstate_mod , only : compice
+  use med_internalstate_mod , only : comprof
   use med_internalstate_mod , only : ncomps
   use med_internalstate_mod , only : coupling_mode
 
@@ -50,6 +51,7 @@ module esmFldsExchange_coastal_mod
     logical           :: ocn_present  = .false.
     logical           :: wav_present  = .false.
     logical           :: ice_present  = .false.
+    logical           :: rof_present  = .false.
   end type
 
 !===============================================================================
@@ -154,16 +156,15 @@ contains
     ! to med: frac from components
     !----------------------------------------------------------
     call addfld_to(compatm, 'So_ofrac')
-          
-    if (coastal_attr%ice_present .and. coastal_attr%atm_present) then
-         call addfld_from(compice , 'Si_ifrac')
-         call addfld_to(compatm   , 'Si_ifrac')
 
+    if (coastal_attr%ice_present .and. coastal_attr%atm_present) then
+       call addfld_from(compice , 'Si_ifrac')
+       call addfld_to(compatm   , 'Si_ifrac')
     end if
 
     if (coastal_attr%ice_present .and. coastal_attr%ocn_present) then
-         call addfld_from(compice , 'Si_ifrac')
-         call addfld_to(compocn   , 'Si_ifrac')
+       call addfld_from(compice , 'Si_ifrac')
+       call addfld_to(compocn   , 'Si_ifrac')
     end if
 
     !=====================================================================
@@ -210,12 +211,53 @@ contains
                  'Sw_wnmean ', & ! mean wave number
                  'Sw_ustokes', & ! eastward_surface_stokes_drift_current
                  'Sw_vstokes', & ! northward_surface_stokes_drift_current
-                 'Sw_wavsuu ', & ! eastward_wave_radiation_stress 
+                 'Sw_wavsuu ', & ! eastward_wave_radiation_stress
                  'Sw_wavsuv ', & ! eastward_northward_wave_radiation_stress
                  'Sw_wavsvv ' /) ! northward_wave_radiation_stress
       do n = 1,size(S_flds)
          fldname = trim(S_flds(n))
          call addfld_from(compwav, trim(fldname))
+         call addfld_to(compocn, trim(fldname))
+      end do
+      deallocate(S_flds)
+    end if
+
+    ! ---------------------------------------------------------------------
+    ! to ocn: ice fields
+    ! ---------------------------------------------------------------------
+    if (coastal_attr%ice_present .and. coastal_attr%ocn_present) then
+      allocate(S_flds(13))
+      S_flds = (/'Si_ifrac  ',    & ! Ice area fraction aice
+                 'Si_vice   ',    & ! Ice volume
+                 'Si_vsno   ',    & ! Snow volume
+                 'Si_uvel   ',    & ! Ice u-velocity
+                 'Si_vvel   ',    & ! Ice v-velocity
+                 'Fioi_meltw',    & ! Fresh water flux due to melting/freeze
+                 'Fioi_melth',    & ! Ice-to-ocean heat flux at base of ice
+                 'Fioi_taux ',    & ! Ice-to-ocean surface stress in x-dir
+                 'Fioi_tauy ',    & ! Ice-to-ocean surface stress in y-dir
+                 'Fioi_salt ',    & ! Salinity flux due to melting/freeze
+                 'Fioi_swpen',    & ! Penatrive SW radiation flux
+                 'Si_frzmlt ',    & ! Energy used to create ice (all energy sst-tfrz)
+                 'Si_CdnIO  ' /)    ! ice drag coeff
+
+      do n = 1,size(S_flds)
+         fldname = trim(S_flds(n))
+         call addfld_from(compice, trim(fldname))
+         call addfld_to(compocn, trim(fldname))
+      end do
+      deallocate(S_flds)
+    end if
+
+    ! ---------------------------------------------------------------------
+    ! to ocn: hydrological fields
+    ! ---------------------------------------------------------------------
+    if (coastal_attr%rof_present .and. coastal_attr%ocn_present) then
+      allocate(S_flds(1))
+      S_flds = (/'Forr_rofl ' /) ! inst_runoff_rate_rof
+      do n = 1,size(S_flds)
+         fldname = trim(S_flds(n))
+         call addfld_from(comprof, trim(fldname))
          call addfld_to(compocn, trim(fldname))
       end do
       deallocate(S_flds)
@@ -241,7 +283,7 @@ contains
     end if
 
     ! ---------------------------------------------------------------------
-    ! to wav: ocean fields 
+    ! to wav: ocean fields
     ! ---------------------------------------------------------------------
     if (coastal_attr%ocn_present .and. coastal_attr%wav_present) then
       allocate(S_flds(3))
@@ -256,17 +298,21 @@ contains
       deallocate(S_flds)
     end if
 
+    !=====================================================================
+    ! FIELDS TO ICE (compice)
+    !=====================================================================
+
     ! ---------------------------------------------------------------------
     ! to ice: atm fields
     ! ---------------------------------------------------------------------
     if (coastal_attr%atm_present .and. coastal_attr%ice_present) then
       allocate(S_flds(14))
       S_flds = (/'Sa_u      ', & ! inst_zonalv_wind_height10m
-                 'Sa_v      ', & ! inst_merid_wind_height10m                                     
-                 'Sa_z      ', & ! lowest atmospheric height                                     
-                 'Sa_tbot   ', & ! tenperature at lowest atm level                               
-                 'Sa_shum   ', & ! Specific Humidity                                             
-                 'Sa_pbot   ', & ! pressure bottom  
+                 'Sa_v      ', & ! inst_merid_wind_height10m
+                 'Sa_z      ', & ! lowest atmospheric height
+                 'Sa_tbot   ', & ! tenperature at lowest atm level
+                 'Sa_shum   ', & ! Specific Humidity
+                 'Sa_pbot   ', & ! pressure bottom
                  'Faxa_snow ', & ! Snow
                  'Faxa_rain ', & ! Rain
                  'Faxa_swvdr', & ! Short-wave
@@ -274,8 +320,8 @@ contains
                  'Faxa_swndr', & ! Short-wave
                  'Faxa_swndf', & ! Short-wave
                  'Faxa_swnet', & ! Short-wave net
-                 'Faxa_lwdn ' /) ! Long-wave 
-                 
+                 'Faxa_lwdn ' /) ! Long-wave
+
       do n = 1,size(S_flds)
          fldname = trim(S_flds(n))
          call addfld_from(compatm, trim(fldname))
@@ -285,17 +331,17 @@ contains
     end if
 
     ! ---------------------------------------------------------------------
-    ! to ice: ocean fields 
+    ! to ice: ocean fields
     ! ---------------------------------------------------------------------
     if (coastal_attr%ocn_present .and. coastal_attr%ice_present) then
       allocate(S_flds(8))
       S_flds = (/'So_u   ',  & ! ocn_current_zonal
                  'So_v   ',  & ! ocn_current_merid
                  'So_t   ',  & ! SST
-                 'So_s   ',  & ! SSS 
+                 'So_s   ',  & ! SSS
                  'So_hmix',  & ! mixing layer depth
-                 'So_dhdx',  & ! tilt-x 
-                 'So_dhdy',  & ! tilt-y 
+                 'So_dhdx',  & ! tilt-x
+                 'So_dhdy',  & ! tilt-y
                  'Fioo_q '/)   ! heat flux
       do n = 1,size(S_flds)
          fldname = trim(S_flds(n))
@@ -303,36 +349,7 @@ contains
          call addfld_to(compice, trim(fldname))
       end do
       deallocate(S_flds)
-    end if 
-
-    ! ---------------------------------------------------------------------
-    ! to ocean: ice fields
-    ! ---------------------------------------------------------------------
-    if (coastal_attr%ocn_present .and. coastal_attr%ice_present) then
-      allocate(S_flds(13))
-      S_flds = (/'Si_ifrac  ',    & ! Ice area fraction aice 
-                 'Si_vice   ',    & ! Ice volume 
-                 'Si_vsno   ',    & ! Snow volume 
-                 'Si_uvel   ',    & ! Ice u-velocity
-                 'Si_vvel   ',    & ! Ice v-velocity
-                 'Fioi_meltw',    & ! Fresh water flux due to melting/freeze
-                 'Fioi_melth',    & ! Ice-to-ocean heat flux at base of ice
-                 'Fioi_taux ',    & ! Ice-to-ocean surface stress in x-dir
-                 'Fioi_tauy ',    & ! Ice-to-ocean surface stress in y-dir
-                 'Fioi_salt ',    & ! Salinity flux due to melting/freeze
-                 'Fioi_swpen',    & ! Penatrive SW radiation flux 
-                 'Si_frzmlt ',    & ! Energy used to create ice (all energy sst-tfrz)
-                 'Si_CdnIO  ' /)    ! ice drag coeff
-
-      do n = 1,size(S_flds)
-         fldname = trim(S_flds(n))
-         call addfld_from(compice, trim(fldname))
-         call addfld_to(compocn, trim(fldname))
-      end do
-      deallocate(S_flds)
     end if
-
-
 
     call ESMF_LogWrite(trim(subname)//": done", ESMF_LOGMSG_INFO)
 
@@ -493,7 +510,7 @@ contains
                  'Sw_wnmean ', & ! mean wave number
                  'Sw_ustokes', & ! eastward_surface_stokes_drift_current
                  'Sw_vstokes', & ! northward_surface_stokes_drift_current
-                 'Sw_wavsuu ', & ! eastward_wave_radiation_stress 
+                 'Sw_wavsuu ', & ! eastward_wave_radiation_stress
                  'Sw_wavsuv ', & ! eastward_northward_wave_radiation_stress
                  'Sw_wavsvv ' /) ! northward_wave_radiation_stress
       do n = 1,size(S_flds)
@@ -510,12 +527,66 @@ contains
       deallocate(S_flds)
     end if
 
+    ! ---------------------------------------------------------------------
+    ! to ocn: ice fields
+    ! ---------------------------------------------------------------------
+    if (coastal_attr%ice_present .and. coastal_attr%ocn_present) then
+      allocate(S_flds(13))
+      S_flds = (/'Si_ifrac  ',    & ! Ice area fraction aice
+                 'Si_vice   ',    & ! Ice volume
+                 'Si_vsno   ',    & ! Snow volume
+                 'Si_uvel   ',    & ! Ice u-velocity
+                 'Si_vvel   ',    & ! Ice v-velocity
+                 'Fioi_meltw',    & ! Fresh water flux due to melting/freeze
+                 'Fioi_melth',    & ! Ice-to-ocean heat flux at base of ice
+                 'Fioi_taux ',    & ! Ice-to-ocean surface stress in x-dir
+                 'Fioi_tauy ',    & ! Ice-to-ocean surface stress in y-dir
+                 'Fioi_salt ',    & ! Salinity flux due to melting/freeze
+                 'Fioi_swpen',    & ! Penatrive SW radiation flux
+                 'Si_frzmlt ',    & ! Energy used to create ice (all energy sst-tfrz)
+                 'Si_CdnIO  ' /)      ! ice drag
+
+      call ESMF_LogWrite(trim(subname)//": done", ESMF_LOGMSG_INFO)
+      do n = 1,size(S_flds)
+         fldname = trim(S_flds(n))
+         if (fldchk(is_local%wrap%FBExp(compocn),trim(fldname),rc=rc) .and. &
+             fldchk(is_local%wrap%FBImp(compice,compice),trim(fldname),rc=rc) &
+            ) then
+            call addmap_from(compice, trim(fldname), compocn, &
+                 mapnstod_consf, coastal_attr%mapnorm, coastal_attr%ice2ocn_smap)
+            call addmrg_to(compocn, trim(fldname), &
+                 mrg_from=compice, mrg_fld=trim(fldname), mrg_type='copy')
+         end if
+      end do
+      deallocate(S_flds)
+    end if
+
+    ! ---------------------------------------------------------------------
+    ! to ocn: hydrological fields
+    ! ---------------------------------------------------------------------
+    if (coastal_attr%rof_present .and. coastal_attr%ocn_present) then
+      allocate(S_flds(1))
+      S_flds = (/'Forr_rofl ' /) ! inst_runoff_rate_rof
+      do n = 1,size(S_flds)
+         fldname = trim(S_flds(n))
+         if (fldchk(is_local%wrap%FBExp(compocn),trim(fldname),rc=rc) .and. &
+             fldchk(is_local%wrap%FBImp(comprof,comprof),trim(fldname),rc=rc) &
+            ) then
+            call addmap_from(comprof, trim(fldname), compocn, &
+                 mapfcopy, 'unset', 'unset')
+            call addmrg_to(compocn, trim(fldname), &
+                 mrg_from=comprof, mrg_fld=trim(fldname), mrg_type='copy')
+         end if
+      end do
+      deallocate(S_flds)
+    end if
+
     !=====================================================================
     ! FIELDS TO WAVE (compwav)
     !=====================================================================
 
     ! ---------------------------------------------------------------------
-    ! to wav: state fields 
+    ! to wav: state fields
     ! ---------------------------------------------------------------------
     if (coastal_attr%atm_present .and. coastal_attr%wav_present) then
       allocate(S_flds(2))
@@ -536,7 +607,7 @@ contains
     end if
 
     ! ---------------------------------------------------------------------
-    ! to wav: ocean fields 
+    ! to wav: ocean fields
     ! ---------------------------------------------------------------------
     if (coastal_attr%atm_present .and. coastal_attr%wav_present) then
       allocate(S_flds(3))
@@ -556,51 +627,37 @@ contains
       end do
       deallocate(S_flds)
     end if
-    
-    
+
     !======================================================================
     ! BEGIN FIELDS TO ICE (compice)
     !======================================================================
-    ! ---------------------------------------------------------------------                      
-    ! To ice from atm
-    ! ---------------------------------------------------------------------                      
-    ! ----------------------------------------  
-    ! | Atmospheric Fields:                  |
-    ! ----------------------------------------
-    !   - zonal wind height 10m     [m/s]
-    !   - merid wind height 10m     [m/s]
-    !   - lowest atmospheric height [m] (defualt in CICE is 10m see model comp)
-    !   - Temperature at 10m        [k]
-    !   - Specific Humidity         [kg/kg]
-    !   - Pressure at 10m           [Pa]
-    !   - Rainfall rate             [kg/m/m/s]
-    !   - Snowfall rate             [kg/m/m/s]
-    !   - Net shortwave rad         [W/m/m] Other bands are derived from this
-    !   - Net longwave  rad         [W/m/m] 
-    ! ---------------------------------------
-    if (coastal_attr%atm_present .and. coastal_attr%ice_present) then                            
-      allocate(S_flds(14))                                                                       
+
+    ! ---------------------------------------------------------------------
+    ! to ice: atm fields
+    ! ---------------------------------------------------------------------
+    if (coastal_attr%atm_present .and. coastal_attr%ice_present) then
+      allocate(S_flds(14))
       S_flds = (/'Sa_u      ', & ! inst_zonal_wind_height10m
-                 'Sa_v      ', & ! inst_merid_wind_height10m                                     
-                 'Sa_z      ', & ! lowest atmospheric height                                     
-                 'Sa_tbot   ', & ! tenperature at lowest atm level                               
-                 'Sa_shum   ', & ! Specific Humidity                                             
-                 'Sa_pbot   ', & ! pressure bottom                                               
+                 'Sa_v      ', & ! inst_merid_wind_height10m
+                 'Sa_z      ', & ! lowest atmospheric height
+                 'Sa_tbot   ', & ! tenperature at lowest atm level
+                 'Sa_shum   ', & ! Specific Humidity
+                 'Sa_pbot   ', & ! pressure bottom
                  'Faxa_rain ', & ! Rain
                  'Faxa_snow ', & ! Snow
                  'Faxa_swvdr', & ! Short-wave
-                 'Faxa_swvdf', & ! Short-wave                                                    
-                 'Faxa_swndr', & ! Short-wave                                                    
+                 'Faxa_swvdf', & ! Short-wave
+                 'Faxa_swndr', & ! Short-wave
                  'Faxa_swndf', & ! Short-wave
                  'Faxa_swnet', & ! Short-wave net
-                 'Faxa_lwdn '/)  ! long-wave                                                     
+                 'Faxa_lwdn '/)  ! long-wave
       do n = 1,size(S_flds)
          fldname = trim(S_flds(n))
          if (fldchk(is_local%wrap%FBExp(compice),trim(fldname),rc=rc) .and. &
              fldchk(is_local%wrap%FBImp(compatm,compatm),trim(fldname),rc=rc) &
             ) then
             call addmap_from(compatm, trim(fldname), compice, &
-                 mapnstod_consf, coastal_attr%mapnorm, coastal_attr%atm2ice_smap) !!mapnstod_consf conservative interp 
+                 mapnstod_consf, coastal_attr%mapnorm, coastal_attr%atm2ice_smap)
             call addmrg_to(compice, trim(fldname), &
                  mrg_from=compatm, mrg_fld=trim(fldname), mrg_type='copy')
          end if
@@ -608,31 +665,18 @@ contains
       deallocate(S_flds)
     end if
 
-    ! ---------------------------------------------------------------------                      
-    ! To ice from ocn fields
-    ! --------------------------------------------------------------------- 
-    ! ----------------------------------------
-    ! | Oceanic fields:                      |
-    ! ----------------------------------------
-    !   - zonal current             [m/s]
-    !   - merid current             [m/s]
-    !   - Sea Surface temperature   [K]
-    !   - Sea surface salinity      [psu. (g/kg)]
-    !   - Mixed layer depth         [m]
-    !   - Zonal sea surface tilt    [1]
-    !   - Merid sea surface tilt    [1]
-    !   - deep ocean heatflux       [W/m/m]
-    ! ---------------------------------------
-
+    ! ---------------------------------------------------------------------
+    ! to ice: ocn fields
+    ! ---------------------------------------------------------------------
     if (coastal_attr%ocn_present .and. coastal_attr%ice_present) then
       allocate(S_flds(8))
       S_flds = (/'So_u   ',  & ! ocn_current_zonal
                  'So_v   ',  & ! ocn_current_merid
                  'So_t   ',  & ! SST
-                 'So_s   ',  & ! SSS 
+                 'So_s   ',  & ! SSS
                  'So_hmix',  & ! mixing layer depth
-                 'So_dhdx',  & ! tilt-x 
-                 'So_dhdy',  & ! tilt-y 
+                 'So_dhdx',  & ! tilt-x
+                 'So_dhdy',  & ! tilt-y
                  'Fioo_qi'/)   ! heat flux
 
     call ESMF_LogWrite(trim(subname)//": done", ESMF_LOGMSG_INFO)
@@ -650,67 +694,7 @@ contains
       deallocate(S_flds)
     end if
 
-    !======================================================================
-    ! END FIELDS TO ICE (compice)
-    !======================================================================
-    
-    !======================================================================
-    ! BEGIN FIELDS FROM ICE (compice)
-    !======================================================================
-    ! ---------------------------------------------------------------------
-    ! To ocn from ice fields
-    ! ---------------------------------------------------------------------
-    ! ----------------------------------------
-    ! | Ice fields:                          |
-    ! ----------------------------------------
-    ! - Ice area fraction        [1]
-    ! - Ice volume               [m^3]
-    ! - Snow volume              [m^3]
-    ! - Ice merid vel.           [m/s]
-    ! - Ice Zonal vel.           [m/s]
-    ! - Fresh water flux         [kg/m/m/s]
-    ! - Heat flux at base of ice [W/m/m]
-    ! - Ice-to-Ocn merid stress  [N/m/m]
-    ! - Ice-to-Ocn zonal stress  [N/m/m]
-    ! - Salinity flux            [kg/m/m/s]
-    ! - Shortwave pen. rad       [W/m/m]
-    ! - Freeze melt potential    [W/m/m] (Internal energy mixed layer)
-    ! - Ice ocean drag           [1] (Computed by ice component)
-
-    if (coastal_attr%ocn_present .and. coastal_attr%ice_present) then
-      allocate(S_flds(13))
-      S_flds = (/'Si_ifrac  ',    & ! Ice area fraction aice
-                 'Si_vice   ',    & ! Ice volume
-                 'Si_vsno   ',    & ! Snow volume
-                 'Si_uvel   ',    & ! Ice u-velocity
-                 'Si_vvel   ',    & ! Ice v-velocity
-                 'Fioi_meltw',    & ! Fresh water flux due to melting/freeze
-                 'Fioi_melth',    & ! Ice-to-ocean heat flux at base of ice
-                 'Fioi_taux ',    & ! Ice-to-ocean surface stress in x-dir
-                 'Fioi_tauy ',    & ! Ice-to-ocean surface stress in y-dir
-                 'Fioi_salt ',    & ! Salinity flux due to melting/freeze
-                 'Fioi_swpen',    & ! Penatrive SW radiation flux 
-                 'Si_frzmlt ',    & ! Energy used to create ice (all energy sst-tfrz)
-                 'Si_CdnIO  ' /)      ! ice drag
-      
-      call ESMF_LogWrite(trim(subname)//": done", ESMF_LOGMSG_INFO)
-      do n = 1,size(S_flds)
-         fldname = trim(S_flds(n))
-         if (fldchk(is_local%wrap%FBExp(compocn),trim(fldname),rc=rc) .and. &
-             fldchk(is_local%wrap%FBImp(compice,compice),trim(fldname),rc=rc) &
-            ) then
-            call addmap_from(compice, trim(fldname), compocn, &
-                 mapnstod_consf, coastal_attr%mapnorm, coastal_attr%ice2ocn_smap)
-            call addmrg_to(compocn, trim(fldname), &
-                 mrg_from=compice, mrg_fld=trim(fldname), mrg_type='copy')
-         end if
-      end do
-      deallocate(S_flds)
-    end if
-
-    !======================================================================
-    ! END FIELDS FROM ICE (compice)
-    !======================================================================
+    call ESMF_LogWrite(trim(subname)//": done", ESMF_LOGMSG_INFO)
 
   end subroutine esmFldsExchange_coastal_init
 
@@ -769,6 +753,13 @@ contains
     if (ChkErr(rc,__LINE__,u_FILE_u)) return
     if (isPresent .and. isSet) then
        if (trim(cvalue) /= 'sice') coastal_attr%ice_present = .true.
+    end if
+
+    call NUOPC_CompAttributeGet(gcomp, name='ROF_model', &
+       value=cvalue, isPresent=isPresent, isSet=isSet, rc=rc)
+    if (ChkErr(rc,__LINE__,u_FILE_u)) return
+    if (isPresent .and. isSet) then
+       if (trim(cvalue) /= 'srof') coastal_attr%rof_present = .true.
     end if
 
     !----------------------------------------------------------
